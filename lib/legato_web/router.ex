@@ -16,7 +16,7 @@ defmodule LegatoWeb.Router do
     scope "/sign-in" do
       pipe_through :api_session
 
-      post "/start",  SignInController, :start
+      post "/start", SignInController, :start
       post "/verify", SignInController, :verify
       get "/token", SignInController, :token
     end
@@ -26,9 +26,17 @@ defmodule LegatoWeb.Router do
 
       get "/:workspace_id", WorkspaceController, :get_workspace
       get "/:workspace_id/users", WorkspaceController, :get_workspace_users
-      get "/:workspace_id/users/:user_id/active-thread-summaries", ThreadSummaryController, :get_active_thread_summaries
-      get "/:workspace_id/users/:user_id/thread-summaries", ThreadSummaryController, :get_thread_summaries
+
+      get "/:workspace_id/users/:user_id/active-thread-summaries",
+          ThreadSummaryController,
+          :get_active_thread_summaries
+
+      get "/:workspace_id/users/:user_id/thread-summaries",
+          ThreadSummaryController,
+          :get_thread_summaries
+
       get "/:workspace_id/threads/:thread_id/messages", ThreadMessageController, :get_messages
+      post "/:workspace_id/threads/:thread_id/messages", ThreadMessageController, :post_message
     end
   end
 

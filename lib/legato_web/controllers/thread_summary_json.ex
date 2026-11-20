@@ -58,6 +58,8 @@ defmodule LegatoWeb.ThreadSummaryJSON do
       version: message.version,
       content: message.content,
       content_format_version: message.content_format_version,
+      kind: message.kind,
+      metadata: message.metadata,
       is_deleted: message.is_deleted,
       inserted_by: message.inserted_by,
       updated_by: message.updated_by,
