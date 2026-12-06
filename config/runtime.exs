@@ -23,6 +23,21 @@ end
 config :legato, LegatoWeb.Endpoint,
   http: [port: String.to_integer(System.get_env("PORT", "4000"))]
 
+# Outside of production, let DATABASE_URL point the repo at an external
+# database (for example a hosted Postgres used for development or tests).
+# Production configures its own URL below.
+if config_env() != :prod do
+  if database_url = System.get_env("DATABASE_URL") do
+    # Ecto only recognises `ssl=true` in a database URL, while hosted providers
+    # hand out libpq-style URLs with `sslmode=require`.
+    ssl? =
+      String.contains?(database_url, "ssl=true") or
+        String.contains?(database_url, "sslmode=require")
+
+    config :legato, Legato.Repo, url: database_url, ssl: ssl?
+  end
+end
+
 if config_env() == :prod do
   database_url =
     System.get_env("DATABASE_URL") ||

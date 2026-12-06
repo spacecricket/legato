@@ -44,7 +44,10 @@ defmodule LegatoWeb.ThreadMessageControllerTest do
     test "creates a message and returns it with camelCase keys", ctx do
       body =
         ctx.conn
-        |> post(messages_path(ctx.workspace, ctx.thread), %{content: "hello **world**"})
+        |> post(messages_path(ctx.workspace, ctx.thread), %{
+          content: "hello **world**",
+          clientId: "client-1"
+        })
         |> json_response(201)
 
       assert body["content"] == "hello **world**"
@@ -53,6 +56,10 @@ defmodule LegatoWeb.ThreadMessageControllerTest do
       assert body["contentFormatVersion"] == 2
       assert body["userId"] == ctx.author.id
       assert body["threadId"] == ctx.thread.id
+      assert body["clientId"] == "client-1"
+
+      assert [%{"id" => id}] = body["messages"]
+      assert id == body["id"]
     end
 
     test "invites mentioned users and places the invitation first", ctx do
@@ -68,6 +75,14 @@ defmodule LegatoWeb.ThreadMessageControllerTest do
         |> json_response(201)
 
       assert body["sequenceNumber"] == 2
+
+      # The response carries both rows written by the send, so a client that
+      # missed the broadcast still renders the invitation.
+      assert [invite_body, message_body] = body["messages"]
+      assert invite_body["kind"] == "thread_invite"
+      assert invite_body["sequenceNumber"] == 1
+      assert message_body["kind"] == "user_message"
+      assert message_body["id"] == body["id"]
 
       thread = Repo.get!(Legato.Chat.Schemas.Thread, ctx.thread.id)
       assert thread.message_count == 2
@@ -100,7 +115,7 @@ defmodule LegatoWeb.ThreadMessageControllerTest do
       assert second["sequenceNumber"] == 1
     end
 
-    test "broadcasts the message to members and the mention to the mentioned user", ctx do
+    test "broadcasts the message to members and adds the invitee", ctx do
       content = "hi #{Mentions.to_token("Joe Smith", ctx.outsider.id)}"
 
       ctx.conn
@@ -127,10 +142,6 @@ defmodule LegatoWeb.ThreadMessageControllerTest do
       # The invitee gets the membership plus the same message stream.
       assert_receive %Phoenix.Socket.Broadcast{event: "thread-member", payload: member}
       assert member["userId"] == ctx.outsider.id
-
-      assert_receive %Phoenix.Socket.Broadcast{event: "thread-mention", payload: mention}
-      assert mention["threadId"] == ctx.thread.id
-      assert mention["sequenceNumber"] == 2
     end
 
     test "returns 403 when the author is not a thread member", ctx do
@@ -199,6 +210,54 @@ defmodule LegatoWeb.ThreadMessageControllerTest do
         |> json_response(400)
 
       assert body["error"] == "No workspace in session or slug mismatch"
+    end
+  end
+
+  describe "GET /api/workspaces/:workspace_id/threads/:thread_id/messages" do
+    test "returns messages for a public thread to any workspace user", ctx do
+      body =
+        ctx.conn
+        |> get(messages_path(ctx.workspace, ctx.thread))
+        |> json_response(200)
+
+      assert body == []
+    end
+
+    test "returns 403 for a private thread the user is not a member of", ctx do
+      private_thread = thread_fixture(ctx.workspace, %{name: "Private", is_private: true})
+      thread_member_fixture(private_thread, ctx.member)
+
+      body =
+        ctx.conn
+        |> get(messages_path(ctx.workspace, private_thread))
+        |> json_response(403)
+
+      assert body["error"] == "Not a member of this thread"
+    end
+
+    test "returns messages for a private thread the user belongs to", ctx do
+      private_thread = thread_fixture(ctx.workspace, %{name: "Private", is_private: true})
+      thread_member_fixture(private_thread, ctx.author)
+
+      ctx.conn
+      |> post(messages_path(ctx.workspace, private_thread), %{content: "secret"})
+      |> json_response(201)
+
+      body =
+        ctx.conn
+        |> get(messages_path(ctx.workspace, private_thread))
+        |> json_response(200)
+
+      assert [%{"content" => "secret"}] = body
+    end
+
+    test "returns 404 for an unknown thread", ctx do
+      body =
+        ctx.conn
+        |> get(messages_path(ctx.workspace, %{id: Ecto.UUID.generate()}))
+        |> json_response(404)
+
+      assert body["error"] == "Thread not found"
     end
   end
 

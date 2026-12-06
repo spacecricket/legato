@@ -16,7 +16,6 @@ defmodule LegatoWeb.ChatBroadcast do
     thread_payload = thread_payload(result.thread)
     message_payloads = Enum.map(result.messages, &message_payload/1)
     latest_payload = List.last(message_payloads)
-    mention = mention_payload(result.thread, List.last(result.messages))
 
     Enum.each(result.member_ids, fn user_id ->
       topic = topic(user_id)
@@ -27,12 +26,6 @@ defmodule LegatoWeb.ChatBroadcast do
 
     Enum.each(result.invited_members, fn member ->
       Endpoint.broadcast(topic(member.user_id), "thread-member", member_payload(member))
-    end)
-
-    # Mention identity must not ride on the shared message payload, so only the
-    # mentioned users receive this event.
-    Enum.each(result.mentioned_user_ids, fn user_id ->
-      Endpoint.broadcast(topic(user_id), "thread-mention", mention)
     end)
 
     :ok
@@ -75,15 +68,6 @@ defmodule LegatoWeb.ChatBroadcast do
       updated_by: member.updated_by,
       inserted_at: member.inserted_at,
       updated_at: member.updated_at
-    }
-    |> ProperCase.to_camel_case()
-  end
-
-  defp mention_payload(%Thread{} = thread, %ThreadMessage{} = message) do
-    %{
-      thread_id: thread.id,
-      thread_message_id: message.id,
-      sequence_number: message.sequence_number
     }
     |> ProperCase.to_camel_case()
   end

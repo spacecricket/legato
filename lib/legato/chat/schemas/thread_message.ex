@@ -53,8 +53,9 @@ defmodule Legato.Chat.Schemas.ThreadMessage do
       :updated_by
     ])
     |> validate_inclusion(:kind, @kinds)
+    |> validate_length(:client_id, max: 255)
     |> unique_constraint([:thread_id, :sequence_number])
-    |> unique_constraint([:thread_id, :client_id])
+    |> unique_constraint([:thread_id, :user_id, :client_id])
     |> foreign_key_constraint(:workspace_id)
     |> foreign_key_constraint(:thread_id)
     |> foreign_key_constraint(:user_id)

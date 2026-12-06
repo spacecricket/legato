@@ -84,7 +84,7 @@ defmodule Legato.ChatTest do
       assert member.user_id == ctx.outsider.id
     end
 
-    test "records mention status for members, invitees, and declined users", ctx do
+    test "records mention status for members, invitees, and uninvited users", ctx do
       content =
         [
           Mentions.to_token("Bob Brown", ctx.member.id),
@@ -108,7 +108,7 @@ defmodule Legato.ChatTest do
 
       assert statuses == %{
                ctx.member.id => "member",
-               ctx.outsider.id => "declined",
+               ctx.outsider.id => "not_invited",
                ctx.author.id => "member"
              }
     end
@@ -206,6 +206,41 @@ defmodule Legato.ChatTest do
       assert {:error, :thread_not_found} =
                Chat.post_thread_message(other_workspace.id, ctx.thread.id, ctx.author.id, %{
                  content: "wrong workspace"
+               })
+    end
+
+    test "scopes client ids to the author", ctx do
+      attrs = %{content: "from bob", client_id: "shared-client-id"}
+
+      assert {:ok, _result} =
+               Chat.post_thread_message(ctx.workspace.id, ctx.thread.id, ctx.member.id, attrs)
+
+      assert {:ok, result} =
+               Chat.post_thread_message(ctx.workspace.id, ctx.thread.id, ctx.author.id, %{
+                 content: "from alice",
+                 client_id: "shared-client-id"
+               })
+
+      refute result.replayed?
+      assert result.message.content == "from alice"
+      assert result.message.sequence_number == 2
+    end
+
+    test "rejects an over-long client id instead of raising", ctx do
+      assert {:error, :invalid_client_id} =
+               Chat.post_thread_message(ctx.workspace.id, ctx.thread.id, ctx.author.id, %{
+                 content: "hi",
+                 client_id: String.duplicate("a", 256)
+               })
+    end
+
+    test "rejects malformed invite user ids instead of raising", ctx do
+      content = Mentions.to_token("Joe Smith", ctx.outsider.id)
+
+      assert {:error, :invalid_invite_user_ids} =
+               Chat.post_thread_message(ctx.workspace.id, ctx.thread.id, ctx.author.id, %{
+                 content: content,
+                 invite_user_ids: ["not-a-uuid"]
                })
     end
   end

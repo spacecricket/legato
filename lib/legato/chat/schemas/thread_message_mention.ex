@@ -2,7 +2,7 @@ defmodule Legato.Chat.Schemas.ThreadMessageMention do
   use Legato.Schema
   import Ecto.Changeset
 
-  @statuses ~w(member invited declined)
+  @statuses ~w(member invited not_invited)
 
   schema "thread_message_mentions" do
     field :status, :string

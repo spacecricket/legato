@@ -4,7 +4,7 @@ defmodule LegatoWeb.ThreadMessageController do
   import Ecto.Query
   alias Legato.Repo
   alias Legato.Chat.Chat
-  alias Legato.Chat.Schemas.{ThreadMessage}
+  alias Legato.Chat.Schemas.{Thread, ThreadMember, ThreadMessage}
   alias LegatoWeb.ChatBroadcast
 
   def get_messages(
@@ -13,10 +13,14 @@ defmodule LegatoWeb.ThreadMessageController do
       )
       when is_binary(workspace_id) and is_binary(thread_id) do
     with true <- get_session(conn, :signed_in),
-         ^workspace_id <- get_session(conn, :workspace_id) do
+         ^workspace_id <- get_session(conn, :workspace_id),
+         user_id when is_binary(user_id) <- get_session(conn, :user_id),
+         {:ok, thread} <- fetch_thread(workspace_id, thread_id),
+         :ok <- authorize_thread_read(thread, user_id) do
       query =
         from tm in ThreadMessage,
-          where: tm.thread_id == ^thread_id
+          where: tm.thread_id == ^thread_id,
+          order_by: tm.sequence_number
 
       render(conn, :index, messages: Repo.all(query))
     else
@@ -25,7 +29,17 @@ defmodule LegatoWeb.ThreadMessageController do
         |> put_status(:unauthorized)
         |> json(%{error: "Not signed in"})
 
-      nil ->
+      {:error, :thread_not_found} ->
+        conn
+        |> put_status(:not_found)
+        |> json(%{error: "Thread not found"})
+
+      {:error, :forbidden} ->
+        conn
+        |> put_status(:forbidden)
+        |> json(%{error: "Not a member of this thread"})
+
+      _ ->
         conn
         |> put_status(:bad_request)
         |> json(%{error: "No workspace in session or slug mismatch"})
@@ -48,12 +62,14 @@ defmodule LegatoWeb.ThreadMessageController do
 
       case Chat.post_thread_message(workspace_id, thread_id, user_id, attrs) do
         {:ok, result} ->
-          # Broadcast after the transaction has committed, never inside it.
-          ChatBroadcast.message_posted(result)
+          # The message is already committed, so a failed broadcast must not
+          # turn this into an error response: the client would retry, hit the
+          # replay path, and the event would never be sent.
+          broadcast(result)
 
           conn
           |> put_status(if(result.replayed?, do: :ok, else: :created))
-          |> render(:show, message: result.message)
+          |> render(:create, message: result.message, messages: result.messages)
 
         {:error, :thread_not_found} ->
           conn
@@ -74,6 +90,16 @@ defmodule LegatoWeb.ThreadMessageController do
           conn
           |> put_status(:unprocessable_entity)
           |> json(%{error: "Content can't be blank"})
+
+        {:error, :invalid_client_id} ->
+          conn
+          |> put_status(:unprocessable_entity)
+          |> json(%{error: "Invalid client id"})
+
+        {:error, :invalid_invite_user_ids} ->
+          conn
+          |> put_status(:unprocessable_entity)
+          |> json(%{error: "Invalid invite user ids"})
 
         {:error, {:unknown_mentions, user_ids}} ->
           conn
@@ -96,5 +122,38 @@ defmodule LegatoWeb.ThreadMessageController do
         |> put_status(:bad_request)
         |> json(%{error: "No workspace in session or slug mismatch"})
     end
+  end
+
+  # Public threads are readable by anyone in the workspace; private threads are
+  # readable only by their active members.
+  defp authorize_thread_read(%Thread{is_private: false}, _user_id), do: :ok
+
+  defp authorize_thread_read(%Thread{id: thread_id}, user_id) do
+    query =
+      from tm in ThreadMember,
+        where: tm.thread_id == ^thread_id and tm.user_id == ^user_id and not tm.is_deleted
+
+    if Repo.exists?(query), do: :ok, else: {:error, :forbidden}
+  end
+
+  defp fetch_thread(workspace_id, thread_id) do
+    case Repo.get_by(Thread, id: thread_id, workspace_id: workspace_id, is_deleted: false) do
+      %Thread{} = thread -> {:ok, thread}
+      nil -> {:error, :thread_not_found}
+    end
+  end
+
+  defp broadcast(result) do
+    ChatBroadcast.message_posted(result)
+  rescue
+    error ->
+      Logger.error(
+        "failed to broadcast thread message: " <> Exception.format(:error, error, __STACKTRACE__)
+      )
+  catch
+    kind, reason ->
+      Logger.error(
+        "failed to broadcast thread message: " <> Exception.format(kind, reason, __STACKTRACE__)
+      )
   end
 end

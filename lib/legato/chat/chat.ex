@@ -17,6 +17,10 @@ defmodule Legato.Chat.Chat do
   # from `kind` + `metadata` instead.
   @content_format_version 2
 
+  # `client_id` lands in a varchar column; fail fast instead of letting the
+  # insert raise a database error.
+  @max_client_id_length 255
+
   def get_workspace(workspace_id) when is_binary(workspace_id) do
     case Repo.get_by(Workspace, id: workspace_id, status: :active) do
       nil ->
@@ -51,7 +55,7 @@ defmodule Legato.Chat.Chat do
   Options:
 
     * `:content` - raw markdown, including `@[Name](user:<uuid>)` tokens
-    * `:client_id` - idempotency key scoped to the thread
+    * `:client_id` - idempotency key scoped to the thread and author
     * `:invite_user_ids` - mentioned users to add to the thread before the
       message lands
 
@@ -61,34 +65,45 @@ defmodule Legato.Chat.Chat do
   def post_thread_message(workspace_id, thread_id, author_id, attrs)
       when is_binary(workspace_id) and is_binary(thread_id) and is_binary(author_id) do
     content = blank_to_string(Map.get(attrs, :content))
-    client_id = blank_to_nil(Map.get(attrs, :client_id))
-    invite_user_ids = attrs |> Map.get(:invite_user_ids, []) |> List.wrap() |> Enum.uniq()
 
-    Repo.transaction(fn ->
-      thread = lock_thread(workspace_id, thread_id) || Repo.rollback(:thread_not_found)
-      author = Repo.get(User, author_id) || Repo.rollback(:author_not_found)
+    with {:ok, client_id} <- normalize_client_id(Map.get(attrs, :client_id)),
+         {:ok, invite_user_ids} <-
+           normalize_invite_user_ids(Map.get(attrs, :invite_user_ids, [])) do
+      Repo.transaction(fn ->
+        thread = lock_thread(workspace_id, thread_id) || Repo.rollback(:thread_not_found)
+        author = Repo.get(User, author_id) || Repo.rollback(:author_not_found)
 
-      member_ids = active_member_ids(thread.id)
+        member_ids = active_member_ids(thread.id)
 
-      if author_id not in member_ids, do: Repo.rollback(:not_a_member)
-      if String.trim(content) == "", do: Repo.rollback(:invalid_content)
+        if author_id not in member_ids, do: Repo.rollback(:not_a_member)
+        if String.trim(content) == "", do: Repo.rollback(:invalid_content)
 
-      case client_id && Repo.get_by(ThreadMessage, thread_id: thread.id, client_id: client_id) do
-        %ThreadMessage{} = existing ->
-          %{
-            thread: thread,
-            message: existing,
-            messages: [existing],
-            member_ids: member_ids,
-            mentioned_user_ids: [],
-            invited_members: [],
-            replayed?: true
-          }
+        # Scoped to the author: two people using the same client id is a client
+        # bug, and replaying someone else's message would be the wrong answer.
+        existing =
+          client_id &&
+            Repo.get_by(ThreadMessage,
+              thread_id: thread.id,
+              user_id: author_id,
+              client_id: client_id
+            )
 
-        _ ->
-          create_message!(thread, author, content, client_id, invite_user_ids, member_ids)
-      end
-    end)
+        case existing do
+          %ThreadMessage{} = existing ->
+            %{
+              thread: thread,
+              message: existing,
+              messages: [existing],
+              member_ids: member_ids,
+              invited_members: [],
+              replayed?: true
+            }
+
+          _ ->
+            create_message!(thread, author, content, client_id, invite_user_ids, member_ids)
+        end
+      end)
+    end
   end
 
   defp create_message!(thread, author, content, client_id, invite_user_ids, member_ids) do
@@ -99,7 +114,9 @@ defmodule Legato.Chat.Chat do
 
     # The first sequence number owned by this send. Invitations are placed
     # before the message so a recipient is a member by the time it lands.
-    base_sequence = thread.message_count
+    # `message_count` should already equal the highest sequence number; taking
+    # the max keeps a drifted counter from colliding with an existing message.
+    base_sequence = max(thread.message_count, last_sequence_number(thread.id))
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
     {invite_messages, {invited_members, next_sequence}} =
@@ -137,7 +154,6 @@ defmodule Legato.Chat.Chat do
       message: message,
       messages: Enum.map(invite_messages, &elem(&1, 0)) ++ [message],
       member_ids: Enum.uniq(member_ids ++ invited_ids),
-      mentioned_user_ids: mentioned_ids -- [author.id],
       invited_members: invited_members,
       replayed?: false
     }
@@ -149,6 +165,17 @@ defmodule Legato.Chat.Chat do
       lock: "FOR UPDATE"
     )
     |> Repo.one()
+  end
+
+  defp last_sequence_number(thread_id) do
+    max_sequence =
+      from(m in ThreadMessage,
+        where: m.thread_id == ^thread_id,
+        select: max(m.sequence_number)
+      )
+      |> Repo.one()
+
+    max_sequence || 0
   end
 
   defp active_member_ids(thread_id) do
@@ -253,7 +280,7 @@ defmodule Legato.Chat.Chat do
     cond do
       user_id in member_ids -> "member"
       user_id in invited_ids -> "invited"
-      true -> "declined"
+      true -> "not_invited"
     end
   end
 
@@ -296,9 +323,33 @@ defmodule Legato.Chat.Chat do
   defp blank_to_string(value) when is_binary(value), do: value
   defp blank_to_string(_value), do: ""
 
-  defp blank_to_nil(value) when is_binary(value) do
-    if String.trim(value) == "", do: nil, else: value
+  defp normalize_client_id(nil), do: {:ok, nil}
+
+  defp normalize_client_id(value) when is_binary(value) do
+    cond do
+      String.trim(value) == "" -> {:ok, nil}
+      String.length(value) > @max_client_id_length -> {:error, :invalid_client_id}
+      true -> {:ok, value}
+    end
   end
 
-  defp blank_to_nil(_value), do: nil
+  defp normalize_client_id(_value), do: {:error, :invalid_client_id}
+
+  defp normalize_invite_user_ids(nil), do: {:ok, []}
+
+  defp normalize_invite_user_ids(value) when is_list(value) do
+    value
+    |> Enum.reduce_while({:ok, []}, fn candidate, {:ok, ids} ->
+      case Ecto.UUID.cast(candidate) do
+        {:ok, user_id} -> {:cont, {:ok, [user_id | ids]}}
+        :error -> {:halt, {:error, :invalid_invite_user_ids}}
+      end
+    end)
+    |> case do
+      {:ok, ids} -> {:ok, ids |> Enum.reverse() |> Enum.uniq()}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp normalize_invite_user_ids(_value), do: {:error, :invalid_invite_user_ids}
 end

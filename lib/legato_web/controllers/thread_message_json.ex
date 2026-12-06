@@ -9,6 +9,17 @@ defmodule LegatoWeb.ThreadMessageJSON do
   end
 
   @doc """
+  Renders the message written by a post, plus every message created alongside
+  it (thread invitations, for example) so a client that missed the socket
+  broadcast still sees the full set.
+  """
+  def create(%{messages: messages, message: message}) do
+    message
+    |> thread_message()
+    |> Map.put(:messages, Enum.map(messages, &thread_message/1))
+  end
+
+  @doc """
   Renders a list of thread messages.
   """
   def index(%{messages: messages}) do
@@ -29,6 +40,7 @@ defmodule LegatoWeb.ThreadMessageJSON do
       content_format_version: message.content_format_version,
       kind: message.kind,
       metadata: message.metadata,
+      client_id: message.client_id,
       is_deleted: message.is_deleted,
       inserted_by: message.inserted_by,
       updated_by: message.updated_by,
