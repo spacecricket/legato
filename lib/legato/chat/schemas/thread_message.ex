@@ -11,7 +11,7 @@ defmodule Legato.Chat.Schemas.ThreadMessage do
     field :content_format_version, :integer
     field :kind, :string, default: "user_message"
     field :metadata, :map, default: %{}
-    field :client_id, :string
+    field :idempotency_key, :string
     field :is_deleted, :boolean, default: false
     field :inserted_by, :string
     field :updated_by, :string
@@ -36,7 +36,7 @@ defmodule Legato.Chat.Schemas.ThreadMessage do
       :content_format_version,
       :kind,
       :metadata,
-      :client_id,
+      :idempotency_key,
       :is_deleted,
       :inserted_by,
       :updated_by
@@ -53,9 +53,9 @@ defmodule Legato.Chat.Schemas.ThreadMessage do
       :updated_by
     ])
     |> validate_inclusion(:kind, @kinds)
-    |> validate_length(:client_id, max: 255)
+    |> validate_length(:idempotency_key, max: 255)
     |> unique_constraint([:thread_id, :sequence_number])
-    |> unique_constraint([:thread_id, :user_id, :client_id])
+    |> unique_constraint([:thread_id, :user_id, :idempotency_key])
     |> foreign_key_constraint(:workspace_id)
     |> foreign_key_constraint(:thread_id)
     |> foreign_key_constraint(:user_id)

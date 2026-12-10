@@ -46,7 +46,7 @@ defmodule LegatoWeb.ThreadMessageControllerTest do
         ctx.conn
         |> post(messages_path(ctx.workspace, ctx.thread), %{
           content: "hello **world**",
-          clientId: "client-1"
+          idempotencyKey: "client-1"
         })
         |> json_response(201)
 
@@ -56,7 +56,7 @@ defmodule LegatoWeb.ThreadMessageControllerTest do
       assert body["contentFormatVersion"] == 2
       assert body["userId"] == ctx.author.id
       assert body["threadId"] == ctx.thread.id
-      assert body["clientId"] == "client-1"
+      assert body["idempotencyKey"] == "client-1"
 
       assert [%{"id" => id}] = body["messages"]
       assert id == body["id"]
@@ -70,7 +70,7 @@ defmodule LegatoWeb.ThreadMessageControllerTest do
         |> post(messages_path(ctx.workspace, ctx.thread), %{
           content: content,
           inviteUserIds: [ctx.outsider.id],
-          clientId: "client-1"
+          idempotencyKey: "client-1"
         })
         |> json_response(201)
 
@@ -98,8 +98,8 @@ defmodule LegatoWeb.ThreadMessageControllerTest do
       assert invite.metadata["invited_user_id"] == ctx.outsider.id
     end
 
-    test "returns 200 with the original message when a client id is replayed", ctx do
-      params = %{content: "once", clientId: "client-1"}
+    test "returns 200 with the original message when an idempotency key is replayed", ctx do
+      params = %{content: "once", idempotencyKey: "client-1"}
 
       first =
         ctx.conn

@@ -17,9 +17,9 @@ defmodule Legato.Chat.Chat do
   # from `kind` + `metadata` instead.
   @content_format_version 2
 
-  # `client_id` lands in a varchar column; fail fast instead of letting the
-  # insert raise a database error.
-  @max_client_id_length 255
+  # `idempotency_key` lands in a varchar column; fail fast instead of letting
+  # the insert raise a database error.
+  @max_idempotency_key_length 255
 
   def get_workspace(workspace_id) when is_binary(workspace_id) do
     case Repo.get_by(Workspace, id: workspace_id, status: :active) do
@@ -55,7 +55,8 @@ defmodule Legato.Chat.Chat do
   Options:
 
     * `:content` - raw markdown, including `@[Name](user:<uuid>)` tokens
-    * `:client_id` - idempotency key scoped to the thread and author
+    * `:idempotency_key` - caller-generated key used to deduplicate retries,
+      scoped to the thread and author
     * `:invite_user_ids` - mentioned users to add to the thread before the
       message lands
 
@@ -66,7 +67,7 @@ defmodule Legato.Chat.Chat do
       when is_binary(workspace_id) and is_binary(thread_id) and is_binary(author_id) do
     content = blank_to_string(Map.get(attrs, :content))
 
-    with {:ok, client_id} <- normalize_client_id(Map.get(attrs, :client_id)),
+    with {:ok, idempotency_key} <- normalize_idempotency_key(Map.get(attrs, :idempotency_key)),
          {:ok, invite_user_ids} <-
            normalize_invite_user_ids(Map.get(attrs, :invite_user_ids, [])) do
       Repo.transaction(fn ->
@@ -78,14 +79,15 @@ defmodule Legato.Chat.Chat do
         if author_id not in member_ids, do: Repo.rollback(:not_a_member)
         if String.trim(content) == "", do: Repo.rollback(:invalid_content)
 
-        # Scoped to the author: two people using the same client id is a client
-        # bug, and replaying someone else's message would be the wrong answer.
+        # Scoped to the author: two people using the same idempotency key is a
+        # caller bug, and replaying someone else's message would be the wrong
+        # answer.
         existing =
-          client_id &&
+          idempotency_key &&
             Repo.get_by(ThreadMessage,
               thread_id: thread.id,
               user_id: author_id,
-              client_id: client_id
+              idempotency_key: idempotency_key
             )
 
         case existing do
@@ -100,13 +102,27 @@ defmodule Legato.Chat.Chat do
             }
 
           _ ->
-            create_message!(thread, author, content, client_id, invite_user_ids, member_ids)
+            create_message!(
+              thread,
+              author,
+              content,
+              idempotency_key,
+              invite_user_ids,
+              member_ids
+            )
         end
       end)
     end
   end
 
-  defp create_message!(thread, author, content, client_id, invite_user_ids, member_ids) do
+  defp create_message!(
+         thread,
+         author,
+         content,
+         idempotency_key,
+         invite_user_ids,
+         member_ids
+       ) do
     mentioned_ids = Mentions.parse(content)
     mentioned_users = fetch_mentioned_users!(thread.workspace_id, mentioned_ids)
 
@@ -141,7 +157,7 @@ defmodule Legato.Chat.Chat do
 
     message =
       insert_message!(thread, author, "user_message", content, next_sequence, %{},
-        client_id: client_id
+        idempotency_key: idempotency_key
       )
 
     insert_mentions!(thread, message, author.id, mentioned_ids, member_ids, invited_ids)
@@ -253,7 +269,7 @@ defmodule Legato.Chat.Chat do
       content_format_version: @content_format_version,
       kind: kind,
       metadata: metadata,
-      client_id: Keyword.get(opts, :client_id),
+      idempotency_key: Keyword.get(opts, :idempotency_key),
       inserted_by: author.id,
       updated_by: author.id
     })
@@ -323,17 +339,17 @@ defmodule Legato.Chat.Chat do
   defp blank_to_string(value) when is_binary(value), do: value
   defp blank_to_string(_value), do: ""
 
-  defp normalize_client_id(nil), do: {:ok, nil}
+  defp normalize_idempotency_key(nil), do: {:ok, nil}
 
-  defp normalize_client_id(value) when is_binary(value) do
+  defp normalize_idempotency_key(value) when is_binary(value) do
     cond do
       String.trim(value) == "" -> {:ok, nil}
-      String.length(value) > @max_client_id_length -> {:error, :invalid_client_id}
+      String.length(value) > @max_idempotency_key_length -> {:error, :invalid_idempotency_key}
       true -> {:ok, value}
     end
   end
 
-  defp normalize_client_id(_value), do: {:error, :invalid_client_id}
+  defp normalize_idempotency_key(_value), do: {:error, :invalid_idempotency_key}
 
   defp normalize_invite_user_ids(nil), do: {:ok, []}
 

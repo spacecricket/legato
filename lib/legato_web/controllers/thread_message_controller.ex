@@ -56,7 +56,7 @@ defmodule LegatoWeb.ThreadMessageController do
          user_id when is_binary(user_id) <- get_session(conn, :user_id) do
       attrs = %{
         content: Map.get(params, "content", ""),
-        client_id: Map.get(params, "client_id"),
+        idempotency_key: Map.get(params, "idempotency_key"),
         invite_user_ids: Map.get(params, "invite_user_ids", [])
       }
 
@@ -91,10 +91,10 @@ defmodule LegatoWeb.ThreadMessageController do
           |> put_status(:unprocessable_entity)
           |> json(%{error: "Content can't be blank"})
 
-        {:error, :invalid_client_id} ->
+        {:error, :invalid_idempotency_key} ->
           conn
           |> put_status(:unprocessable_entity)
-          |> json(%{error: "Invalid client id"})
+          |> json(%{error: "Invalid idempotency key"})
 
         {:error, :invalid_invite_user_ids} ->
           conn

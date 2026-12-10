@@ -40,7 +40,7 @@ defmodule LegatoWeb.ThreadMessageJSON do
       content_format_version: message.content_format_version,
       kind: message.kind,
       metadata: message.metadata,
-      client_id: message.client_id,
+      idempotency_key: message.idempotency_key,
       is_deleted: message.is_deleted,
       inserted_by: message.inserted_by,
       updated_by: message.updated_by,

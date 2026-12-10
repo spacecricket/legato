@@ -182,8 +182,8 @@ defmodule Legato.ChatTest do
                })
     end
 
-    test "returns the original message when a client id is replayed", ctx do
-      attrs = %{content: "only once", client_id: "client-1"}
+    test "returns the original message when an idempotency key is replayed", ctx do
+      attrs = %{content: "only once", idempotency_key: "client-1"}
 
       assert {:ok, first} =
                Chat.post_thread_message(ctx.workspace.id, ctx.thread.id, ctx.author.id, attrs)
@@ -209,8 +209,8 @@ defmodule Legato.ChatTest do
                })
     end
 
-    test "scopes client ids to the author", ctx do
-      attrs = %{content: "from bob", client_id: "shared-client-id"}
+    test "scopes idempotency keys to the author", ctx do
+      attrs = %{content: "from bob", idempotency_key: "shared-idempotency-key"}
 
       assert {:ok, _result} =
                Chat.post_thread_message(ctx.workspace.id, ctx.thread.id, ctx.member.id, attrs)
@@ -218,7 +218,7 @@ defmodule Legato.ChatTest do
       assert {:ok, result} =
                Chat.post_thread_message(ctx.workspace.id, ctx.thread.id, ctx.author.id, %{
                  content: "from alice",
-                 client_id: "shared-client-id"
+                 idempotency_key: "shared-idempotency-key"
                })
 
       refute result.replayed?
@@ -226,11 +226,11 @@ defmodule Legato.ChatTest do
       assert result.message.sequence_number == 2
     end
 
-    test "rejects an over-long client id instead of raising", ctx do
-      assert {:error, :invalid_client_id} =
+    test "rejects an over-long idempotency key instead of raising", ctx do
+      assert {:error, :invalid_idempotency_key} =
                Chat.post_thread_message(ctx.workspace.id, ctx.thread.id, ctx.author.id, %{
                  content: "hi",
-                 client_id: String.duplicate("a", 256)
+                 idempotency_key: String.duplicate("a", 256)
                })
     end
 
