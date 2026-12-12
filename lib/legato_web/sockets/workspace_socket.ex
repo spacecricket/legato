@@ -1,10 +1,7 @@
 defmodule LegatoWeb.WorkspaceSocket do
   use Phoenix.Socket
-  # require Logger
 
-  # channel "workspace:*", LegatoWeb.WorkspaceChannel
   channel "user:*", LegatoWeb.UserChannel
-  # Need to join user channel too
 
   @impl true
   def connect(%{"token" => token}, socket, _connect_info) do

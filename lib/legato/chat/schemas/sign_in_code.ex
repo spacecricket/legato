@@ -18,7 +18,14 @@ defmodule Legato.Chat.Schemas.SignInCode do
   def changeset(sign_in_code, attrs) do
     sign_in_code
     |> cast(attrs, [:workspace_id, :user_id, :code, :code_key, :device_fingerprint, :expires_at])
-    |> validate_required([:workspace_id, :user_id, :code, :code_key, :device_fingerprint, :expires_at])
+    |> validate_required([
+      :workspace_id,
+      :user_id,
+      :code,
+      :code_key,
+      :device_fingerprint,
+      :expires_at
+    ])
     |> unique_constraint(:code_key)
     |> foreign_key_constraint(:workspace_id)
     |> foreign_key_constraint(:user_id)

@@ -21,7 +21,16 @@ defmodule Legato.Chat.Schemas.Thread do
   @doc false
   def changeset(thread, attrs) do
     thread
-    |> cast(attrs, [:workspace_id, :name, :is_private, :is_deleted, :message_count, :last_message_at, :inserted_by, :updated_by])
+    |> cast(attrs, [
+      :workspace_id,
+      :name,
+      :is_private,
+      :is_deleted,
+      :message_count,
+      :last_message_at,
+      :inserted_by,
+      :updated_by
+    ])
     |> validate_required([:workspace_id, :name, :inserted_by, :updated_by])
     |> foreign_key_constraint(:workspace_id)
   end

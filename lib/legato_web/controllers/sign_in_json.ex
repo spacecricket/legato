@@ -1,5 +1,4 @@
 defmodule LegatoWeb.SignInJSON do
-
   def status(%{status: status}) do
     %{status: status}
   end
@@ -11,5 +10,4 @@ defmodule LegatoWeb.SignInJSON do
   def token(%{token: token, workspace_id: workspace_id, user_id: user_id}) do
     %{token: token, workspace_id: workspace_id, user_id: user_id}
   end
-
 end

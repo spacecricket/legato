@@ -10,8 +10,10 @@ defmodule LegatoWeb.Endpoint do
     signing_salt: "KCV2mwCa",
     encryption_salt: "zh5FpzX3",
     same_site: "Lax",
-    http_only: true,       # Keeps it secure from JS theft
-    max_age: 604_800       # <--- 7 days in seconds
+    # Keeps the cookie out of reach of client-side JavaScript.
+    http_only: true,
+    # 7 days, in seconds.
+    max_age: 604_800
   ]
 
   socket "/live", Phoenix.LiveView.Socket,
@@ -60,5 +62,6 @@ defmodule LegatoWeb.Endpoint do
     origins: Application.compile_env(:legato, :cors_origins, []),
     allow_credentials: true,
     allow_headers: :all
+
   plug LegatoWeb.Router
 end

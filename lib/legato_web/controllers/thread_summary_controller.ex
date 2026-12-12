@@ -1,9 +1,7 @@
 defmodule LegatoWeb.ThreadSummaryController do
   use LegatoWeb, :controller
-  require Logger
   import Ecto.Query
   alias Legato.Repo
-  # alias Legato.Chat.Chat
   alias Legato.Chat.Schemas.{Thread, ThreadMember, Zap}
 
   @default_limit 50

@@ -9,5 +9,4 @@ defmodule LegatoWeb.UserChannel do
       {:error, %{reason: "unauthorized"}}
     end
   end
-
 end

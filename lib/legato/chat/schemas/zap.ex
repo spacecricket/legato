@@ -19,8 +19,26 @@ defmodule Legato.Chat.Schemas.Zap do
   @doc false
   def changeset(zap, attrs) do
     zap
-    |> cast(attrs, [:workspace_id, :thread_id, :thread_message_id, :from_user_id, :to_user_id, :is_acked, :is_deleted, :inserted_by, :updated_by])
-    |> validate_required([:workspace_id, :thread_id, :thread_message_id, :from_user_id, :to_user_id, :inserted_by, :updated_by])
+    |> cast(attrs, [
+      :workspace_id,
+      :thread_id,
+      :thread_message_id,
+      :from_user_id,
+      :to_user_id,
+      :is_acked,
+      :is_deleted,
+      :inserted_by,
+      :updated_by
+    ])
+    |> validate_required([
+      :workspace_id,
+      :thread_id,
+      :thread_message_id,
+      :from_user_id,
+      :to_user_id,
+      :inserted_by,
+      :updated_by
+    ])
     |> unique_constraint([:thread_message_id, :from_user_id, :to_user_id])
     |> foreign_key_constraint(:workspace_id)
     |> foreign_key_constraint(:thread_id)
