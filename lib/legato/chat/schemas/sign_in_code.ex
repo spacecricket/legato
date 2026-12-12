@@ -1,6 +1,12 @@
 defmodule Legato.Chat.Schemas.SignInCode do
+  @moduledoc "A one-time sign-in code issued to a user."
+
   use Legato.Schema
   import Ecto.Changeset
+
+  alias Legato.Chat.Schemas.{User, Workspace}
+
+  @type t :: %__MODULE__{}
 
   schema "sign_in_codes" do
     field :code, :integer
@@ -8,8 +14,8 @@ defmodule Legato.Chat.Schemas.SignInCode do
     field :device_fingerprint, :string
     field :expires_at, :utc_datetime
     field :verified_at, :utc_datetime
-    belongs_to :workspace, Legato.Chat.Schemas.Workspace
-    belongs_to :user, Legato.Chat.Schemas.User
+    belongs_to :workspace, Workspace
+    belongs_to :user, User
 
     timestamps(type: :utc_datetime)
   end

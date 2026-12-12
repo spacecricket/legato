@@ -1,6 +1,12 @@
 defmodule Legato.Chat.Schemas.Thread do
+  @moduledoc "A conversation containing an ordered sequence of messages."
+
   use Legato.Schema
   import Ecto.Changeset
+
+  alias Legato.Chat.Schemas.{ThreadMember, ThreadMessage, Workspace, Zap}
+
+  @type t :: %__MODULE__{}
 
   schema "threads" do
     field :name, :string
@@ -10,10 +16,10 @@ defmodule Legato.Chat.Schemas.Thread do
     field :last_message_at, :utc_datetime
     field :inserted_by, :string
     field :updated_by, :string
-    belongs_to :workspace, Legato.Chat.Schemas.Workspace, type: :binary_id
-    has_many :thread_members, Legato.Chat.Schemas.ThreadMember
-    has_many :unacked_zaps, Legato.Chat.Schemas.Zap, where: [is_deleted: false, is_acked: false]
-    has_one :latest_message, Legato.Chat.Schemas.ThreadMessage
+    belongs_to :workspace, Workspace, type: :binary_id
+    has_many :thread_members, ThreadMember
+    has_many :unacked_zaps, Zap, where: [is_deleted: false, is_acked: false]
+    has_one :latest_message, ThreadMessage
 
     timestamps(type: :utc_datetime)
   end

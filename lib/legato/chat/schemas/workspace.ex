@@ -1,6 +1,10 @@
 defmodule Legato.Chat.Schemas.Workspace do
+  @moduledoc "A tenant that owns users and threads."
+
   use Legato.Schema
   import Ecto.Changeset
+
+  @type t :: %__MODULE__{}
 
   schema "workspaces" do
     field :slug, :string

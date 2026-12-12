@@ -1,6 +1,12 @@
 defmodule Legato.Chat.Schemas.ThreadMember do
+  @moduledoc "A user's membership in a thread and their read watermark."
+
   use Legato.Schema
   import Ecto.Changeset
+
+  alias Legato.Chat.Schemas.{Thread, User, Workspace}
+
+  @type t :: %__MODULE__{}
 
   schema "thread_members" do
     field :is_deleted, :boolean, default: false
@@ -8,9 +14,9 @@ defmodule Legato.Chat.Schemas.ThreadMember do
     field :watermark_updated_at, :utc_datetime
     field :inserted_by, :string
     field :updated_by, :string
-    belongs_to :workspace, Legato.Chat.Schemas.Workspace, type: :binary_id
-    belongs_to :thread, Legato.Chat.Schemas.Thread, type: :binary_id
-    belongs_to :user, Legato.Chat.Schemas.User, type: :binary_id
+    belongs_to :workspace, Workspace, type: :binary_id
+    belongs_to :thread, Thread, type: :binary_id
+    belongs_to :user, User, type: :binary_id
 
     timestamps(type: :utc_datetime)
   end

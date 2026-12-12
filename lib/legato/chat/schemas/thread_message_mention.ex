@@ -1,17 +1,22 @@
 defmodule Legato.Chat.Schemas.ThreadMessageMention do
+  @moduledoc "A user mentioned by a thread message, with their invite status."
+
   use Legato.Schema
   import Ecto.Changeset
 
-  @statuses ~w(member invited not_invited)
+  alias Legato.Chat.Kinds
+  alias Legato.Chat.Schemas.{Thread, ThreadMessage, User, Workspace}
+
+  @type t :: %__MODULE__{}
 
   schema "thread_message_mentions" do
     field :status, :string
     field :inserted_by, :string
     field :updated_by, :string
-    belongs_to :workspace, Legato.Chat.Schemas.Workspace, type: :binary_id
-    belongs_to :thread, Legato.Chat.Schemas.Thread, type: :binary_id
-    belongs_to :thread_message, Legato.Chat.Schemas.ThreadMessage, type: :binary_id
-    belongs_to :mentioned_user, Legato.Chat.Schemas.User, type: :binary_id
+    belongs_to :workspace, Workspace, type: :binary_id
+    belongs_to :thread, Thread, type: :binary_id
+    belongs_to :thread_message, ThreadMessage, type: :binary_id
+    belongs_to :mentioned_user, User, type: :binary_id
 
     timestamps(type: :utc_datetime)
   end
@@ -37,7 +42,7 @@ defmodule Legato.Chat.Schemas.ThreadMessageMention do
       :inserted_by,
       :updated_by
     ])
-    |> validate_inclusion(:status, @statuses)
+    |> validate_inclusion(:status, Kinds.mention_statuses())
     |> unique_constraint([:thread_message_id, :mentioned_user_id])
     |> foreign_key_constraint(:workspace_id)
     |> foreign_key_constraint(:thread_id)

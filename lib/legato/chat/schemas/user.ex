@@ -1,6 +1,12 @@
 defmodule Legato.Chat.Schemas.User do
+  @moduledoc "A person who belongs to a workspace."
+
   use Legato.Schema
   import Ecto.Changeset
+
+  alias Legato.Chat.Schemas.Workspace
+
+  @type t :: %__MODULE__{}
 
   schema "users" do
     field :email, :string
@@ -13,7 +19,7 @@ defmodule Legato.Chat.Schemas.User do
     field :is_deleted, :boolean, default: false
     field :inserted_by, :string
     field :updated_by, :string
-    belongs_to :workspace, Legato.Chat.Schemas.Workspace, type: :binary_id
+    belongs_to :workspace, Workspace, type: :binary_id
 
     timestamps(type: :utc_datetime)
   end

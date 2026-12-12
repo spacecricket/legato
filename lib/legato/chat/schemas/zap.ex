@@ -1,17 +1,23 @@
 defmodule Legato.Chat.Schemas.Zap do
+  @moduledoc "A per-message notification from one user to another."
+
   use Legato.Schema
   import Ecto.Changeset
+
+  alias Legato.Chat.Schemas.{Thread, ThreadMessage, User, Workspace}
+
+  @type t :: %__MODULE__{}
 
   schema "zaps" do
     field :is_acked, :boolean, default: false
     field :is_deleted, :boolean, default: false
     field :inserted_by, :string
     field :updated_by, :string
-    belongs_to :workspace, Legato.Chat.Schemas.Workspace, type: :binary_id
-    belongs_to :thread, Legato.Chat.Schemas.Thread, type: :binary_id
-    belongs_to :thread_message, Legato.Chat.Schemas.ThreadMessage, type: :binary_id
-    belongs_to :from_user, Legato.Chat.Schemas.User, type: :binary_id, foreign_key: :from_user_id
-    belongs_to :to_user, Legato.Chat.Schemas.User, type: :binary_id, foreign_key: :to_user_id
+    belongs_to :workspace, Workspace, type: :binary_id
+    belongs_to :thread, Thread, type: :binary_id
+    belongs_to :thread_message, ThreadMessage, type: :binary_id
+    belongs_to :from_user, User, type: :binary_id, foreign_key: :from_user_id
+    belongs_to :to_user, User, type: :binary_id, foreign_key: :to_user_id
 
     timestamps(type: :utc_datetime)
   end

@@ -17,6 +17,7 @@ defmodule Legato.Chat.Mentions do
   Tokens whose uuid does not parse are ignored, which leaves them as literal
   text. Resolving the ids against the workspace is the caller's job.
   """
+  @spec parse(term()) :: [String.t()]
   def parse(content) when is_binary(content) do
     @token
     |> Regex.scan(content, capture: :all_but_first)
@@ -34,6 +35,7 @@ defmodule Legato.Chat.Mentions do
   @doc """
   Builds the canonical mention token for `display_name` and `user_id`.
   """
+  @spec to_token(String.t(), String.t()) :: String.t()
   def to_token(display_name, user_id) when is_binary(display_name) and is_binary(user_id) do
     "@[#{display_name}](user:#{user_id})"
   end

@@ -1,8 +1,12 @@
 defmodule Legato.Chat.Chat do
+  @moduledoc """
+  Chat context: threads, messages, mentions, and invites.
+  """
+
   import Ecto.Query
 
   alias Legato.Repo
-  alias Legato.Chat.Mentions
+  alias Legato.Chat.{Kinds, Mentions}
 
   alias Legato.Chat.Schemas.{
     Thread,
@@ -13,6 +17,31 @@ defmodule Legato.Chat.Chat do
     Workspace
   }
 
+  @type message_attrs :: %{
+          optional(:content) => String.t(),
+          optional(:idempotency_key) => String.t() | nil,
+          optional(:invite_user_ids) => [String.t()]
+        }
+
+  @type post_error ::
+          :thread_not_found
+          | :author_not_found
+          | :not_a_member
+          | :invalid_content
+          | :invalid_idempotency_key
+          | :invalid_invite_user_ids
+          | {:unknown_mentions, [String.t()]}
+          | {:invalid_invites, [String.t()]}
+
+  @type post_result :: %{
+          thread: Thread.t(),
+          message: ThreadMessage.t(),
+          messages: [ThreadMessage.t()],
+          member_ids: [String.t()],
+          invited_members: [ThreadMember.t()],
+          replayed?: boolean()
+        }
+
   # 1 = plain text, 2 = markdown. System messages ignore this and are rendered
   # from `kind` + `metadata` instead.
   @content_format_version 2
@@ -21,6 +50,7 @@ defmodule Legato.Chat.Chat do
   # the insert raise a database error.
   @max_idempotency_key_length 255
 
+  @spec get_workspace(String.t()) :: {:ok, Workspace.t()} | {:error, :not_found}
   def get_workspace(workspace_id) when is_binary(workspace_id) do
     case Repo.get_by(Workspace, id: workspace_id, status: :active) do
       nil ->
@@ -31,6 +61,7 @@ defmodule Legato.Chat.Chat do
     end
   end
 
+  @spec get_user(String.t(), String.t()) :: {:ok, User.t()} | {:error, :not_found}
   def get_user(workspace_id, user_id) when is_binary(workspace_id) and is_binary(user_id) do
     case Repo.get_by(User, id: user_id, workspace_id: workspace_id) do
       nil ->
@@ -41,6 +72,7 @@ defmodule Legato.Chat.Chat do
     end
   end
 
+  @spec get_all_users(String.t()) :: {:ok, [User.t()]}
   def get_all_users(workspace_id) when is_binary(workspace_id) do
     {:ok, Repo.all_by(User, workspace_id: workspace_id)}
   end
@@ -63,6 +95,8 @@ defmodule Legato.Chat.Chat do
   Returns `{:ok, result}` where `result` carries the inserted messages, the
   updated thread, and the member/mention lists needed to broadcast the change.
   """
+  @spec post_thread_message(String.t(), String.t(), String.t(), message_attrs()) ::
+          {:ok, post_result()} | {:error, post_error()}
   def post_thread_message(workspace_id, thread_id, author_id, attrs)
       when is_binary(workspace_id) and is_binary(thread_id) and is_binary(author_id) do
     content = blank_to_string(Map.get(attrs, :content))
@@ -102,27 +136,27 @@ defmodule Legato.Chat.Chat do
             }
 
           _ ->
-            create_message!(
-              thread,
-              author,
-              content,
-              idempotency_key,
-              invite_user_ids,
-              member_ids
-            )
+            create_message!(%{
+              thread: thread,
+              author: author,
+              content: content,
+              idempotency_key: idempotency_key,
+              invite_user_ids: invite_user_ids,
+              member_ids: member_ids
+            })
         end
       end)
     end
   end
 
-  defp create_message!(
-         thread,
-         author,
-         content,
-         idempotency_key,
-         invite_user_ids,
-         member_ids
-       ) do
+  defp create_message!(%{
+         thread: thread,
+         author: author,
+         content: content,
+         idempotency_key: idempotency_key,
+         invite_user_ids: invite_user_ids,
+         member_ids: member_ids
+       }) do
     mentioned_ids = Mentions.parse(content)
     mentioned_users = fetch_mentioned_users!(thread.workspace_id, mentioned_ids)
 
@@ -135,28 +169,28 @@ defmodule Legato.Chat.Chat do
     base_sequence = max(thread.message_count, last_sequence_number(thread.id))
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
-    {invite_messages, {invited_members, next_sequence}} =
-      Enum.map_reduce(invitees, {[], base_sequence + 1}, fn invitee, {members, sequence} ->
+    {invite_pairs, next_sequence} =
+      Enum.map_reduce(invitees, base_sequence + 1, fn invitee, sequence ->
         member = insert_thread_member!(thread, invitee.id, author.id, sequence, now)
 
         message =
           insert_message!(
             thread,
             author,
-            "thread_invite",
+            Kinds.thread_invite(),
             invitation_text(author, invitee),
             sequence,
             %{"invited_user_id" => invitee.id, "invited_by_user_id" => author.id}
           )
 
-        {{message, member}, {[member | members], sequence + 1}}
+        {{message, member}, sequence + 1}
       end)
 
-    invited_members = Enum.reverse(invited_members)
+    {invite_messages, invited_members} = Enum.unzip(invite_pairs)
     invited_ids = Enum.map(invited_members, & &1.user_id)
 
     message =
-      insert_message!(thread, author, "user_message", content, next_sequence, %{},
+      insert_message!(thread, author, Kinds.user_message(), content, next_sequence, %{},
         idempotency_key: idempotency_key
       )
 
@@ -168,7 +202,7 @@ defmodule Legato.Chat.Chat do
     %{
       thread: updated_thread,
       message: message,
-      messages: Enum.map(invite_messages, &elem(&1, 0)) ++ [message],
+      messages: invite_messages ++ [message],
       member_ids: Enum.uniq(member_ids ++ invited_ids),
       invited_members: invited_members,
       replayed?: false
@@ -294,9 +328,9 @@ defmodule Legato.Chat.Chat do
 
   defp mention_status(user_id, member_ids, invited_ids) do
     cond do
-      user_id in member_ids -> "member"
-      user_id in invited_ids -> "invited"
-      true -> "not_invited"
+      user_id in member_ids -> Kinds.mention_member()
+      user_id in invited_ids -> Kinds.mention_invited()
+      true -> Kinds.mention_not_invited()
     end
   end
 
