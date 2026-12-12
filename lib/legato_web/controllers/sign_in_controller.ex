@@ -126,6 +126,11 @@ defmodule LegatoWeb.SignInController do
         conn
         |> put_status(:bad_request)
         |> json(%{error: "Session is missing some properties"})
+
+      _slug_mismatch ->
+        conn
+        |> put_status(:bad_request)
+        |> json(%{error: "Workspace slug does not match the session"})
     end
   end
 
@@ -167,8 +172,8 @@ defmodule LegatoWeb.SignInController do
 
   defp handle_sign_in_error(conn, email, status, client_message) do
     conn
-    |> put_session("email", email)
-    |> put_session("signed-in", false)
+    |> put_session(:email, email)
+    |> put_session(:signed_in, false)
     |> put_status(status)
     |> json(%{status: "error", error: client_message})
   end
