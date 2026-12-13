@@ -38,7 +38,8 @@ service over HTTP plus WebSockets.
   `inviteUserIds` adds them to the thread.
 - **Realtime delivery** — new messages, thread updates, and invitations are broadcast to
   each affected user's `user:<id>` channel.
-- **Cursor pagination** — thread summaries page by `last_message_at` + `id`.
+- **Cursor pagination** — thread summaries page by `last_message_at` + `id`, and thread
+  messages page by `sequence_number`.
 - **Dev tooling** — LiveDashboard and a Swoosh mailbox preview under `/dev`.
 
 ## Requirements
@@ -259,11 +260,41 @@ Both require the `:user_id` path parameter to match the session user.
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `GET` | `/api/workspaces/:workspace_id/threads/:thread_id/messages` | Messages in sequence order. |
+| `GET` | `/api/workspaces/:workspace_id/threads/:thread_id/messages` | A page of messages, anchored on the reader's last-read message. |
 | `POST` | `/api/workspaces/:workspace_id/threads/:thread_id/messages` | Post a message. |
 
 Public threads are readable by anyone in the workspace; private threads are readable by
 active members only.
+
+#### Reading messages
+
+`GET` returns messages in ascending sequence order. With no query parameters it returns up
+to 100 messages starting 20 before the reader's read watermark. Readers without a
+watermark (for example, a public thread they are not a member of) get the tail of the
+thread instead.
+
+| Query param | Notes |
+| --- | --- |
+| `limit` | Page size. Defaults to 100 and is capped at 100. |
+| `before` | Sequence number. Returns the page of messages immediately older than it. |
+| `after` | Sequence number. Returns the page of messages immediately newer than it. |
+
+Only one of `before` or `after` may be supplied. The response carries the watermark and
+the sequence bounds so the client can page in either direction:
+
+```json
+{
+  "messages": [ ... ],
+  "lastReadSequenceNumber": 42,
+  "oldestSequenceNumber": 23,
+  "newestSequenceNumber": 122,
+  "hasMoreBefore": true,
+  "hasMoreAfter": true
+}
+```
+
+Deleted messages are included; clients render a placeholder instead of the original
+content.
 
 #### Posting a message
 
