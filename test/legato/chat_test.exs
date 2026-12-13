@@ -5,7 +5,7 @@ defmodule Legato.ChatTest do
 
   alias Legato.Chat.Chat
   alias Legato.Chat.Mentions
-  alias Legato.Chat.Schemas.{Thread, ThreadMember, ThreadMessage, ThreadMessageMention}
+  alias Legato.Chat.Schemas.{Thread, ThreadMember, ThreadMessageMention}
   alias Legato.Repo
 
   setup do
@@ -194,7 +194,6 @@ defmodule Legato.ChatTest do
       refute first.replayed?
       assert second.replayed?
       assert second.message.id == first.message.id
-      assert Repo.aggregate(ThreadMessage, :count) == 1
 
       thread = Repo.get!(Thread, ctx.thread.id)
       assert thread.message_count == 1

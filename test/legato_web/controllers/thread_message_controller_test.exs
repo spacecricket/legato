@@ -4,6 +4,7 @@ defmodule LegatoWeb.ThreadMessageControllerTest do
   import Legato.Fixtures
 
   alias Legato.Chat.Mentions
+  alias Legato.Chat.Schemas.ThreadMember
   alias Legato.Repo
 
   setup %{conn: conn} do
@@ -214,13 +215,18 @@ defmodule LegatoWeb.ThreadMessageControllerTest do
   end
 
   describe "GET /api/workspaces/:workspace_id/threads/:thread_id/messages" do
-    test "returns messages for a public thread to any workspace user", ctx do
+    test "returns an empty page for a thread with no messages", ctx do
       body =
         ctx.conn
         |> get(messages_path(ctx.workspace, ctx.thread))
         |> json_response(200)
 
-      assert body == []
+      assert body["messages"] == []
+      assert body["oldestSequenceNumber"] == nil
+      assert body["newestSequenceNumber"] == nil
+      assert body["hasMoreBefore"] == false
+      assert body["hasMoreAfter"] == false
+      assert body["lastReadSequenceNumber"] == nil
     end
 
     test "returns 403 for a private thread the user is not a member of", ctx do
@@ -248,7 +254,125 @@ defmodule LegatoWeb.ThreadMessageControllerTest do
         |> get(messages_path(ctx.workspace, private_thread))
         |> json_response(200)
 
-      assert [%{"content" => "secret"}] = body
+      assert [%{"content" => "secret"}] = body["messages"]
+    end
+
+    test "anchors the first page twenty messages before the reader's watermark", ctx do
+      set_watermark(ctx.thread, ctx.author, 30)
+      insert_messages(ctx.thread, ctx.author, 9..13)
+
+      body =
+        ctx.conn
+        |> get(messages_path(ctx.workspace, ctx.thread) <> "?limit=3")
+        |> json_response(200)
+
+      assert Enum.map(body["messages"], & &1["sequenceNumber"]) == [10, 11, 12]
+      assert body["lastReadSequenceNumber"] == 30
+      assert body["oldestSequenceNumber"] == 10
+      assert body["newestSequenceNumber"] == 12
+      assert body["hasMoreBefore"] == true
+      assert body["hasMoreAfter"] == true
+    end
+
+    test "walks back from the latest message when the reader has no watermark", ctx do
+      insert_messages(ctx.thread, ctx.author, 1..5)
+      set_message_count(ctx.thread, 5)
+
+      conn =
+        Plug.Test.init_test_session(ctx.conn, %{
+          signed_in: true,
+          workspace_id: ctx.workspace.id,
+          user_id: ctx.outsider.id
+        })
+
+      body =
+        conn
+        |> get(messages_path(ctx.workspace, ctx.thread) <> "?limit=3")
+        |> json_response(200)
+
+      assert Enum.map(body["messages"], & &1["sequenceNumber"]) == [3, 4, 5]
+      assert body["lastReadSequenceNumber"] == nil
+      assert body["hasMoreBefore"] == true
+      assert body["hasMoreAfter"] == false
+    end
+
+    test "pages older messages with before", ctx do
+      insert_messages(ctx.thread, ctx.author, 1..5)
+      set_message_count(ctx.thread, 5)
+
+      body =
+        ctx.conn
+        |> get(messages_path(ctx.workspace, ctx.thread) <> "?before=3&limit=2")
+        |> json_response(200)
+
+      assert Enum.map(body["messages"], & &1["sequenceNumber"]) == [1, 2]
+      assert body["oldestSequenceNumber"] == 1
+      assert body["newestSequenceNumber"] == 2
+      assert body["hasMoreBefore"] == false
+      assert body["hasMoreAfter"] == true
+    end
+
+    test "pages newer messages with after", ctx do
+      insert_messages(ctx.thread, ctx.author, 1..5)
+      set_message_count(ctx.thread, 5)
+
+      body =
+        ctx.conn
+        |> get(messages_path(ctx.workspace, ctx.thread) <> "?after=2&limit=2")
+        |> json_response(200)
+
+      assert Enum.map(body["messages"], & &1["sequenceNumber"]) == [3, 4]
+      assert body["oldestSequenceNumber"] == 3
+      assert body["newestSequenceNumber"] == 4
+      assert body["hasMoreBefore"] == true
+      assert body["hasMoreAfter"] == true
+    end
+
+    test "includes deleted messages", ctx do
+      insert_messages(ctx.thread, ctx.author, 1..1)
+
+      thread_message_fixture(ctx.thread, ctx.author, %{
+        sequence_number: 2,
+        content: "gone",
+        is_deleted: true
+      })
+
+      set_message_count(ctx.thread, 2)
+
+      body =
+        ctx.conn
+        |> get(messages_path(ctx.workspace, ctx.thread))
+        |> json_response(200)
+
+      assert Enum.map(body["messages"], & &1["sequenceNumber"]) == [1, 2]
+      assert Enum.at(body["messages"], 1)["isDeleted"] == true
+    end
+
+    test "returns 400 for an invalid limit", ctx do
+      body =
+        ctx.conn
+        |> get(messages_path(ctx.workspace, ctx.thread) <> "?limit=0")
+        |> json_response(400)
+
+      assert body["error"] == "Invalid limit"
+    end
+
+    test "returns 400 for an invalid cursor", ctx do
+      body =
+        ctx.conn
+        |> get(messages_path(ctx.workspace, ctx.thread) <> "?before=abc")
+        |> json_response(400)
+
+      assert body["error"] == "Invalid cursor"
+    end
+
+    test "returns 400 when both before and after are given", ctx do
+      body =
+        ctx.conn
+        |> get(messages_path(ctx.workspace, ctx.thread) <> "?before=1&after=2")
+        |> json_response(400)
+
+      assert body["error"] == "Invalid cursor"
     end
 
     test "returns 404 for an unknown thread", ctx do
@@ -259,6 +383,30 @@ defmodule LegatoWeb.ThreadMessageControllerTest do
 
       assert body["error"] == "Thread not found"
     end
+  end
+
+  defp insert_messages(thread, author, sequences) do
+    Enum.each(sequences, fn sequence_number ->
+      thread_message_fixture(thread, author, %{
+        sequence_number: sequence_number,
+        content: "message #{sequence_number}"
+      })
+    end)
+  end
+
+  defp set_watermark(thread, user, watermark) do
+    Repo.get_by!(ThreadMember, thread_id: thread.id, user_id: user.id)
+    |> ThreadMember.watermark_changeset(%{
+      watermark: watermark,
+      watermark_updated_at: DateTime.utc_now()
+    })
+    |> Repo.update!()
+  end
+
+  defp set_message_count(thread, message_count) do
+    thread
+    |> Ecto.Changeset.change(message_count: message_count)
+    |> Repo.update!()
   end
 
   defp messages_path(workspace, thread) do

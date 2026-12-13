@@ -20,12 +20,28 @@ defmodule LegatoWeb.ThreadMessageJSON do
   end
 
   @doc """
-  Renders a list of thread messages.
+  Renders a page of thread messages.
+
+  The page carries the sequence numbers the client needs to page in either
+  direction, plus the reader's watermark so the client can anchor the first
+  render on the last-read message.
   """
-  def index(%{messages: messages}) do
-    for %ThreadMessage{} = message <- messages do
-      thread_message(message)
-    end
+  def index(%{
+        messages: messages,
+        last_read_sequence_number: last_read_sequence_number,
+        oldest_sequence_number: oldest_sequence_number,
+        newest_sequence_number: newest_sequence_number,
+        has_more_before: has_more_before,
+        has_more_after: has_more_after
+      }) do
+    %{
+      messages: Enum.map(messages, &thread_message/1),
+      last_read_sequence_number: last_read_sequence_number,
+      oldest_sequence_number: oldest_sequence_number,
+      newest_sequence_number: newest_sequence_number,
+      has_more_before: has_more_before,
+      has_more_after: has_more_after
+    }
   end
 
   defp thread_message(%ThreadMessage{} = message) do
